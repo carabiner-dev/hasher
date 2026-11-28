@@ -133,11 +133,6 @@ func TestFHSToResourceDescriptors(t *testing.T) {
 			},
 			[]*intoto.ResourceDescriptor{
 				{
-					Digest: map[string]string{string(intoto.AlgorithmSHA1): "410f93f5360bc4f097fa4f553bfcd709f0f8d230"},
-					Name:   "hello.txt",
-					Uri:    "/home/hello.txt",
-				},
-				{
 					Digest: map[string]string{
 						string(intoto.AlgorithmSHA1):   "410f93f5360bc4f097fa4f553bfcd709f0f8d230",
 						string(intoto.AlgorithmSHA256): "7355804febd9ee8357b737b61ea7ca0f1b3ff5c898bc8f003a00beabba7e91fd",
@@ -145,22 +140,43 @@ func TestFHSToResourceDescriptors(t *testing.T) {
 					Name: "bye.txt",
 					Uri:  "/home/bye.txt",
 				},
+				{
+					Digest: map[string]string{string(intoto.AlgorithmSHA1): "410f93f5360bc4f097fa4f553bfcd709f0f8d230"},
+					Name:   "hello.txt",
+					Uri:    "/home/hello.txt",
+				},
 			},
 		},
+		{
+			"sorted",
+			&FileHashSet{
+				"c/3": HashSet{intoto.AlgorithmSHA1: "03"},
+				"a/1": HashSet{intoto.AlgorithmSHA1: "01"},
+				"d":   HashSet{intoto.AlgorithmSHA1: "04"},
+				"b/2": HashSet{intoto.AlgorithmSHA1: "02"},
+				"a":   HashSet{intoto.AlgorithmSHA1: "00"},
+			},
+			[]*intoto.ResourceDescriptor{
+				{Digest: map[string]string{"sha1": "00"}, Name: "a", Uri: "a"},
+				{Digest: map[string]string{"sha1": "01"}, Name: "1", Uri: "a/1"},
+				{Digest: map[string]string{"sha1": "02"}, Name: "2", Uri: "b/2"},
+				{Digest: map[string]string{"sha1": "03"}, Name: "3", Uri: "c/3"},
+				{Digest: map[string]string{"sha1": "04"}, Name: "d", Uri: "d"},
+			},
+		},
+		{"empty", &FileHashSet{}, []*intoto.ResourceDescriptor{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rds := tc.hsl.ToResourceDescriptors()
-			require.Len(t, rds, len(tc.expect))
-			expectByURI := map[string]*intoto.ResourceDescriptor{}
-			for _, rd := range tc.expect {
-				expectByURI[rd.GetUri()] = rd
-			}
-			for path, set := range *tc.hsl {
-				exp, ok := expectByURI[path]
-				require.True(t, ok, "no expected descriptor for %s", path)
-				for algo, value := range set {
-					require.Equal(t, exp.GetDigest()[string(algo)], value)
+			// The descriptors come sorted by path, whatever order the map
+			// is walked in: ask more than once.
+			for range 20 {
+				rds := tc.hsl.ToResourceDescriptors()
+				require.Len(t, rds, len(tc.expect))
+				for i, exp := range tc.expect {
+					require.Equal(t, exp.GetUri(), rds[i].GetUri())
+					require.Equal(t, exp.GetName(), rds[i].GetName())
+					require.Equal(t, exp.GetDigest(), rds[i].GetDigest())
 				}
 			}
 		})
