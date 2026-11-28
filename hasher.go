@@ -31,10 +31,6 @@ func isNilReader(r io.Reader) bool {
 	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 
-// maxOpenFiles limits the maximum number of files we'll open
-// to avoid resource exhaustion
-var maxOpenFiles = 1024
-
 // New returns a new Hasher configured with the default options
 func New() *Hasher {
 	opts := defaultOptions
@@ -72,49 +68,22 @@ type (
 	HashSetList []HashSet
 )
 
-func closeFiles(readers []io.Reader) {
-	for _, r := range readers {
-		if r == nil {
-			continue
-		}
-
-		f, ok := r.(*os.File)
-		if ok {
-			f.Close() //nolint:errcheck,gosec
-		}
-	}
-}
-
-// HashFiles gets a list of paths and returns the file hashes indexed
-// by path name. The results are guaranteed to be in the same order but
-// any repeated paths will be hashed more than once and included only
-// once in the returned structure.
+// HashFiles gets a list of paths and returns the hashes of the files indexed
+// by path. A path repeated in the list is hashed each time it appears and
+// included once in the result.
+//
+// Each file is opened when its turn to be hashed comes and closed when it is
+// done, so no more than Options.MaxParallel files are open at a time.
 func (h *Hasher) HashFiles(paths []string) (*FileHashSet, error) {
-	if len(paths) > maxOpenFiles {
-		return nil, fmt.Errorf("maximum number of files specified (%d)", maxOpenFiles)
-	}
-
-	readers := make([]io.Reader, len(paths))
-	defer closeFiles(readers)
-
-	for i, path := range paths {
-		f, err := os.Open(path) //nolint:gosec
+	hashes, err := h.hashEach(len(paths), func(i int) (io.Reader, func(), error) {
+		f, err := os.Open(paths[i])
 		if err != nil {
-			return nil, fmt.Errorf("opening file: %w", err)
+			return nil, nil, fmt.Errorf("opening file: %w", err)
 		}
-		readers[i] = f
-	}
-
-	// Run the readers throhj the hasher
-	hashes, err := h.HashReaders(readers)
+		return f, func() { f.Close() }, nil //nolint:errcheck,gosec // Opened for reading
+	})
 	if err != nil {
-		return nil, fmt.Errorf("hashing open files: %w", err)
-	}
-
-	// Ensure we got the right number of hash sets to avoid
-	// a panic if we didn't for some reason:
-	if len(*hashes) != len(paths) {
-		return nil, fmt.Errorf("unexpected hashes returned from hasher")
+		return nil, fmt.Errorf("hashing files: %w", err)
 	}
 
 	// Assemble the results
@@ -126,22 +95,46 @@ func (h *Hasher) HashFiles(paths []string) (*FileHashSet, error) {
 	return &ret, nil
 }
 
-// HashFiles takes a list of files and returns the hashes for them
+// HashReaders hashes the data of a list of readers and returns their hashes
+// in the same order. Up to Options.MaxParallel readers are read at a time.
 func (h *Hasher) HashReaders(readers []io.Reader) (*HashSetList, error) {
-	ret := make(HashSetList, len(readers))
+	return h.hashEach(len(readers), func(i int) (io.Reader, func(), error) {
+		return readers[i], func() {}, nil
+	})
+}
+
+// hashEach hashes n streams of data, Options.MaxParallel of them at a time,
+// and returns their hashes in order. The open function is called to get
+// stream i when its turn comes and returns it with a function to release it
+// once it has been read.
+func (h *Hasher) hashEach(n int, open func(i int) (io.Reader, func(), error)) (*HashSetList, error) {
+	ret := make(HashSetList, n)
 	errs := []error{}
+
+	// An unset or invalid number of workers gets the default.
+	workers := h.Options.MaxParallel
+	if workers < 1 {
+		workers = defaultOptions.MaxParallel
+	}
 
 	var (
 		retMu sync.Mutex
 		errMu sync.Mutex
 	)
-	t := throttler.New(4, len(readers))
-	for i, r := range readers {
+	t := throttler.New(workers, n)
+	for i := range n {
 		go func() {
 			var err error
 			defer func() { t.Done(err) }()
-			var hashes *HashSet
-			hashes, err = h.hashReader(r)
+
+			hashes, err := func() (*HashSet, error) {
+				r, done, err := open(i)
+				if err != nil {
+					return nil, err
+				}
+				defer done()
+				return h.hashReader(r)
+			}()
 			if err != nil {
 				errMu.Lock()
 				errs = append(errs, err)
