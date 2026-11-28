@@ -38,7 +38,7 @@ var HasherFactory = HasherFactoryMap{
 	intoto.AlgorithmSHA512:     crypto.SHA512.New,
 	intoto.AlgorithmSHA3_224:   crypto.SHA3_224.New,
 	intoto.AlgorithmSHA3_256:   crypto.SHA3_256.New,
-	intoto.AlgorithmSHA3_384:   crypto.SHA384.New,
+	intoto.AlgorithmSHA3_384:   sha3.New384,
 	intoto.AlgorithmSHA3_512:   sha3.New512,
 	intoto.AlgorithmGitBlob:    sha1.New,
 	intoto.AlgorithmGitCommit:  sha1.New,
