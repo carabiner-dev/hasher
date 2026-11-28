@@ -169,8 +169,10 @@ func (h *Hasher) hashReader(r io.Reader, fn ...OptFn) (*HashSet, error) {
 		// A git blob is named after its size and its data. Knowing the
 		// size beforehand lets the data be hashed without keeping it.
 		if algo == intoto.AlgorithmGitBlob {
+			newHash := gitObjectHash(opts.GitSHA256)
+			cryptoHasher = newUnsizedGitBlob(newHash)
 			if size, ok := readerSize(r); ok {
-				cryptoHasher = newSizedGitBlob(size)
+				cryptoHasher = newSizedGitBlob(newHash, size)
 				blobSize = size
 			}
 		}
@@ -181,7 +183,7 @@ func (h *Hasher) hashReader(r io.Reader, fn ...OptFn) (*HashSet, error) {
 	mw := io.MultiWriter(writers...)
 	read, err := io.Copy(mw, r)
 	if err != nil {
-		return nil, fmt.Errorf("copying io stream to crypto hasher")
+		return nil, fmt.Errorf("copying io stream to crypto hasher: %w", err)
 	}
 	if blobSize >= 0 && read != blobSize {
 		return nil, fmt.Errorf(

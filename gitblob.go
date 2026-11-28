@@ -6,6 +6,7 @@ package hasher
 import (
 	"bytes"
 	"crypto/sha1" //nolint:gosec // Git names its objects with sha1
+	"crypto/sha256"
 	"fmt"
 	"hash"
 	"io"
@@ -14,8 +15,9 @@ import (
 )
 
 // gitBlob computes the name git gives to a blob holding the data written to
-// it, what `git hash-object` prints: the SHA-1 of the data preceded by a
-// header stating its size.
+// it, what `git hash-object` prints: the hash of the data preceded by a
+// header stating its size. The hash is SHA-1, or SHA-256 for repositories
+// created with the sha256 object format.
 //
 // The size goes first, so the data cannot be hashed as it arrives unless its
 // size is known beforehand. When it is not, the data is kept in memory until
@@ -26,17 +28,36 @@ type gitBlob struct {
 	size  int64
 	sum   hash.Hash
 	data  bytes.Buffer
+
+	// newHash creates the hash of the object format.
+	newHash func() hash.Hash
 }
 
-// newGitBlob returns a gitBlob hash for data of unknown size.
+// gitObjectHash returns the function creating the hash git names objects
+// with: SHA-1, or SHA-256 in the sha256 object format.
+func gitObjectHash(useSHA256 bool) func() hash.Hash {
+	if useSHA256 {
+		return sha256.New
+	}
+	return sha1.New
+}
+
+// newGitBlob returns a SHA-1 gitBlob hash for data of unknown size. It is
+// the entry of the algorithm table.
 func newGitBlob() hash.Hash {
-	return &gitBlob{}
+	return newUnsizedGitBlob(gitObjectHash(false))
+}
+
+// newUnsizedGitBlob returns a gitBlob hash for data of unknown size, which
+// is kept until the sum is asked for.
+func newUnsizedGitBlob(newHash func() hash.Hash) hash.Hash {
+	return &gitBlob{newHash: newHash}
 }
 
 // newSizedGitBlob returns a gitBlob hash for data of a known size, which is
 // hashed as it is written without keeping it.
-func newSizedGitBlob(size int64) hash.Hash {
-	g := &gitBlob{sized: true, size: size}
+func newSizedGitBlob(newHash func() hash.Hash, size int64) hash.Hash {
+	g := &gitBlob{sized: true, size: size, newHash: newHash}
 	g.Reset()
 	return g
 }
@@ -58,7 +79,7 @@ func (g *gitBlob) Sum(b []byte) []byte {
 	if g.sized {
 		return g.sum.Sum(b)
 	}
-	h := sha1.New() //nolint:gosec // Git names its objects with sha1
+	h := g.newHash()
 	gitBlobHeader(h, int64(g.data.Len()))
 	h.Write(g.data.Bytes())
 	return h.Sum(b)
@@ -67,13 +88,13 @@ func (g *gitBlob) Sum(b []byte) []byte {
 func (g *gitBlob) Reset() {
 	g.data.Reset()
 	if g.sized {
-		g.sum = sha1.New() //nolint:gosec // Git names its objects with sha1
+		g.sum = g.newHash()
 		gitBlobHeader(g.sum, g.size)
 	}
 }
 
-func (g *gitBlob) Size() int      { return sha1.Size }
-func (g *gitBlob) BlockSize() int { return sha1.BlockSize }
+func (g *gitBlob) Size() int      { return g.newHash().Size() }
+func (g *gitBlob) BlockSize() int { return g.newHash().BlockSize() }
 
 // readerSize returns the number of bytes left to read from r when it can be
 // known without reading it: for regular files and for the readers of data

@@ -84,6 +84,18 @@ func TestGitBlob(t *testing.T) {
 		require.Equal(t, HashSet{intoto.AlgorithmGitBlob: "f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f"}, *set)
 	})
 
+	t.Run("sha256-object-format", func(t *testing.T) {
+		t.Parallel()
+		for name, reader := range map[string]io.Reader{
+			"sized":   strings.NewReader("abc"),
+			"unsized": io.MultiReader(strings.NewReader("abc")),
+		} {
+			set, err := New().hashReader(reader, gitBlobOpt, WithGitSHA256(true))
+			require.NoError(t, err, name)
+			require.Equal(t, HashSet{intoto.AlgorithmGitBlob: "c1cf6e465077930e88dc5136641d402f72a229ddd996f627d60e9639eaba35a6"}, *set, name)
+		}
+	})
+
 	t.Run("hash-is-reusable", func(t *testing.T) {
 		t.Parallel()
 		for name, h := range map[string]interface {
@@ -91,7 +103,7 @@ func TestGitBlob(t *testing.T) {
 			Sum([]byte) []byte
 			Reset()
 		}{
-			"sized": newSizedGitBlob(3), "unsized": newGitBlob(),
+			"sized": newSizedGitBlob(gitObjectHash(false), 3), "unsized": newGitBlob(),
 		} {
 			for range 2 {
 				_, err := h.Write([]byte("abc"))
