@@ -12,6 +12,10 @@ import (
 type Options struct {
 	Algorithms  []intoto.HashAlgorithm
 	MaxParallel int
+
+	// GitSHA256 computes gitBlob as repositories created with the sha256
+	// object format name their blobs, with SHA-256 in place of SHA-1.
+	GitSHA256 bool
 }
 
 var defaultOptions = Options{
@@ -39,6 +43,15 @@ func WithAlgorithms[T ~string](algos []T) OptFn {
 				return fmt.Errorf("unknown algorithm %q", algoString)
 			}
 		}
+		return nil
+	}
+}
+
+// WithGitSHA256 sets the object format gitBlob is computed in: SHA-256 when
+// true, SHA-1, the format of most repositories, when false.
+func WithGitSHA256(useSHA256 bool) OptFn {
+	return func(o *Options) error {
+		o.GitSHA256 = useSHA256
 		return nil
 	}
 }
