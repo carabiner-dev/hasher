@@ -9,11 +9,27 @@ import (
 	"hash"
 	"io"
 	"os"
+	"reflect"
+	"slices"
 	"sync"
 
 	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/nozzle/throttler"
 )
+
+// ErrNilReader is returned when asked to hash a reader that is nil.
+var ErrNilReader = errors.New("unable to hash: reader is nil")
+
+// isNilReader reports if a reader is nil or holds a nil pointer. Reading
+// from either panics, and hashing runs in goroutines of the hasher where
+// the caller cannot recover it.
+func isNilReader(r io.Reader) bool {
+	if r == nil {
+		return true
+	}
+	v := reflect.ValueOf(r)
+	return v.Kind() == reflect.Pointer && v.IsNil()
+}
 
 // maxOpenFiles limits the maximum number of files we'll open
 // to avoid resource exhaustion
@@ -21,8 +37,12 @@ var maxOpenFiles = 1024
 
 // New returns a new Hasher configured with the default options
 func New() *Hasher {
+	opts := defaultOptions
+	// The list of algorithms is copied, a hasher that changes its own
+	// would otherwise change the defaults of every other.
+	opts.Algorithms = slices.Clone(defaultOptions.Algorithms)
 	return &Hasher{
-		Options: defaultOptions,
+		Options: opts,
 	}
 }
 
@@ -146,6 +166,9 @@ func (h *Hasher) HashReaders(readers []io.Reader) (*HashSetList, error) {
 // algorithms. While IO writing is paralelized, the hash computation is
 // done serially as threads are controlled in the calling functions.
 func (h *Hasher) hashReader(r io.Reader, fn ...OptFn) (*HashSet, error) {
+	if isNilReader(r) {
+		return nil, ErrNilReader
+	}
 	opts := h.Options
 	for _, f := range fn {
 		if err := f(&opts); err != nil {

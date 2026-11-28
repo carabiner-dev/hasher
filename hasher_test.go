@@ -4,8 +4,10 @@
 package hasher
 
 import (
+	"bytes"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -253,4 +255,53 @@ func TestNewHashSet(t *testing.T) {
 		})
 		checkHashSet(t, hs)
 	})
+}
+
+// TestNilReader checks that hashing a nil reader is an error. It used to
+// panic in a goroutine of the hasher, taking the program down.
+func TestNilReader(t *testing.T) {
+	t.Parallel()
+	var nilBuffer *bytes.Buffer
+	var nilFile *os.File
+
+	for name, reader := range map[string]io.Reader{
+		"nil": nil, "nil-buffer": nilBuffer, "nil-file": nilFile,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := New().HashReaders([]io.Reader{strings.NewReader("abc"), reader})
+			require.ErrorIs(t, err, ErrNilReader)
+
+			err = New().CheckReader(reader, &HashSet{intoto.AlgorithmSHA256: "00"})
+			require.ErrorIs(t, err, ErrNilReader)
+
+			// gitBlob looks at the reader before reading it.
+			h := New()
+			h.Options.Algorithms = []intoto.HashAlgorithm{intoto.AlgorithmGitBlob}
+			_, err = h.HashReaders([]io.Reader{reader})
+			require.ErrorIs(t, err, ErrNilReader)
+		})
+	}
+}
+
+// TestNewDoesNotShareAlgorithms checks that a hasher changing its list of
+// algorithms does not change the one of the hashers created after it.
+func TestNewDoesNotShareAlgorithms(t *testing.T) {
+	// Not parallel: it would change the defaults under the other tests
+	// if the list were shared.
+	defaults := slices.Clone(defaultOptions.Algorithms)
+
+	h := New()
+	h.Options.Algorithms[0] = intoto.AlgorithmMD5
+	h.Options.Algorithms = append(h.Options.Algorithms[:1], intoto.AlgorithmSHA1)
+
+	require.Equal(t, defaults, defaultOptions.Algorithms)
+	require.Equal(t, defaults, New().Options.Algorithms)
+
+	set, err := New().HashReaders([]io.Reader{strings.NewReader("abc")})
+	require.NoError(t, err)
+	require.Len(t, (*set)[0], len(defaults))
+	for _, algo := range defaults {
+		require.Contains(t, (*set)[0], algo)
+	}
 }
