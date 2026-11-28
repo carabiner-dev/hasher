@@ -70,8 +70,12 @@ The hasher implementation runs the hashing processes in parallel. While
 the sums for each algorithm are computed serially, hasher handles four 
 input streams at the same time by default. 
 
-The list of supported hashes is imported from the 
-[hashing algorithms recognized in the in-toto project](https://github.com/in-toto/attestation/blob/main/go/v1/resource_descriptor.go).
+The supported hashes are those of the
+[hashing algorithms recognized in the in-toto project](https://github.com/in-toto/attestation/blob/main/go/v1/resource_descriptor.go)
+that are computed from a stream of bytes: the MD5, SHA-1, SHA-2 and SHA-3
+families and `gitBlob`, the name git gives to a blob with the data. The
+`gitCommit`, `gitTag`, `gitTree` and `dirHash` algorithms of the catalog are
+not computed from the bytes of a file and asking for them is an error.
 
 Note that the list of paths to hashed is artificially capped at 1024 to
 avoid ddos'ing the hasher.

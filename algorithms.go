@@ -25,8 +25,12 @@ func (hf *HasherFactoryMap) GetHasher(algo intoto.HashAlgorithm) hash.Hash {
 	return nil
 }
 
-// HasherFactory is a preconfigured hasher map with all the known
-// algorithm types
+// HasherFactory is a preconfigured hasher map with the algorithms of the
+// in-toto catalog that are computed from a stream of bytes.
+//
+// The rest of the catalog is left out, as the bytes of a file are not what
+// they are computed from: gitCommit, gitTag and gitTree name git objects
+// built from other objects and dirHash is computed over a directory.
 var HasherFactory = HasherFactoryMap{
 	intoto.AlgorithmMD5:        md5.New,
 	intoto.AlgorithmSHA1:       sha1.New,
@@ -40,9 +44,5 @@ var HasherFactory = HasherFactoryMap{
 	intoto.AlgorithmSHA3_256:   crypto.SHA3_256.New,
 	intoto.AlgorithmSHA3_384:   sha3.New384,
 	intoto.AlgorithmSHA3_512:   sha3.New512,
-	intoto.AlgorithmGitBlob:    sha1.New,
-	intoto.AlgorithmGitCommit:  sha1.New,
-	intoto.AlgorithmGitTag:     sha1.New,
-	intoto.AlgorithmGitTree:    sha1.New,
-	intoto.AlgorithmDirHash:    sha1.New,
+	intoto.AlgorithmGitBlob:    newGitBlob,
 }

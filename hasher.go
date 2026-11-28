@@ -158,6 +158,7 @@ func (h *Hasher) hashReader(r io.Reader, fn ...OptFn) (*HashSet, error) {
 	ret := HashSet{}
 	var mutex sync.Mutex
 	writers := []io.Writer{}
+	blobSize := int64(-1)
 
 	for _, algo := range opts.Algorithms {
 		cryptoHasher := HasherFactory.GetHasher(algo)
@@ -165,12 +166,28 @@ func (h *Hasher) hashReader(r io.Reader, fn ...OptFn) (*HashSet, error) {
 			return nil, fmt.Errorf("no hasher found for %q", algo)
 		}
 
+		// A git blob is named after its size and its data. Knowing the
+		// size beforehand lets the data be hashed without keeping it.
+		if algo == intoto.AlgorithmGitBlob {
+			if size, ok := readerSize(r); ok {
+				cryptoHasher = newSizedGitBlob(size)
+				blobSize = size
+			}
+		}
+
 		writers = append(writers, cryptoHasher)
 	}
 
 	mw := io.MultiWriter(writers...)
-	if _, err := io.Copy(mw, r); err != nil {
+	read, err := io.Copy(mw, r)
+	if err != nil {
 		return nil, fmt.Errorf("copying io stream to crypto hasher")
+	}
+	if blobSize >= 0 && read != blobSize {
+		return nil, fmt.Errorf(
+			"computing %s: read %d bytes of data that was %d bytes long when it was opened",
+			intoto.AlgorithmGitBlob, read, blobSize,
+		)
 	}
 
 	for i, w := range writers {
