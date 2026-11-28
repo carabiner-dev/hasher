@@ -67,8 +67,9 @@ Descriptors to easily use them when building attestations:
 ## Implementation
 
 The hasher implementation runs the hashing processes in parallel. While
-the sums for each algorithm are computed serially, hasher handles four 
-input streams at the same time by default. 
+the sums for each algorithm are computed serially, hasher handles four
+input streams at the same time by default. Set `MaxParallel` in the options
+to change it.
 
 The supported hashes are those of the
 [hashing algorithms recognized in the in-toto project](https://github.com/in-toto/attestation/blob/main/go/v1/resource_descriptor.go)
@@ -102,8 +103,8 @@ It returns nil when every hash matches. Any error other than a
 `MismatchError` means the data could not be checked. `VerifyReader` does the
 same check and returns a bool.
 
-Note that the list of paths to hashed is artificially capped at 1024 to
-avoid ddos'ing the hasher.
+Files are opened as their turn to be hashed comes, so hashing a list of
+paths never holds more files open than streams are handled at a time.
 
 ## License
 
